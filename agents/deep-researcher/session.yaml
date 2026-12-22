@@ -1,0 +1,20 @@
+# agents/deep-researcher/session.yaml - test session body.
+# agent and environment_id are prepended at create time from claude-lock.json (see README.md).
+title: Deep researcher - test run
+async_tools: {type: enabled}
+budget: {type: limit, max_list_cost: {currency: USD, amount: "500"}}   # cents: $5 cap, as in the Console
+initial_events:
+  - type: user.message
+    content:
+      - type: text
+        text: |
+          Quelles obligations d'accessibilité numérique (European Accessibility Act, RGAA) s'appliquent en France depuis 2025 aux sites de petites entreprises, et que risque-t-on ? Réponds en français.
+  - type: user.define_outcome
+    description: A research report that fully answers the user's question, organized by sub-question, grounded in authoritative sources with inline citations, and closed by a confidence-and-gaps section.
+    rubric:
+      type: text
+      content: |-
+        - The report directly answers the question that was asked, organized by the sub-questions it was decomposed into.
+        - Every non-obvious claim has an inline citation, and the cited sources are authoritative for that claim (primary sources, official documentation, or peer-reviewed work where available).
+        - Disagreements between sources are surfaced rather than smoothed over, with a reasoned judgement on which source is more credible.
+        - The report ends with a confidence-and-gaps section that names where coverage was thin, where sources conflicted, and what remains uncertain.

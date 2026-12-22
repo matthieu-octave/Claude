@@ -1,0 +1,8 @@
+# agents/deep-researcher/environment.yaml
+# Unrestricted networking: open-ended web research needs to read sites that can't be listed in advance.
+# The agent holds no third-party credentials.
+name: deep-researcher
+config:
+  type: cloud
+  networking:
+    type: unrestricted
