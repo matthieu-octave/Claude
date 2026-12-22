@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "my-database": {
+      "command": "sh",
+      "args": ["mcp/turso-readonly/start.sh"],
+      "env": {
+        "TURSO_DATABASE_URL": "${TURSO_DATABASE_URL}",
+        "TURSO_AUTH_TOKEN": "${TURSO_AUTH_TOKEN:-}"
+      }
+    }
+  }
+}
