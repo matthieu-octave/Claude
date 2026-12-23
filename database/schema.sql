@@ -2,6 +2,7 @@
 --
 -- Montants : entiers, en centimes d'euro HT (12,50 € = 1250).
 -- TVA      : entier, en centièmes de pour cent (20 % = 2000 ; 5,5 % = 550).
+-- Quantités : entiers, en centièmes (1 = 100 ; 1,5 = 150).
 -- Dates    : texte ISO « AAAA-MM-JJ » ; horodatages en UTC.
 --
 -- Le script s'arrête sans rien créer si l'une des tables existe déjà.
@@ -50,7 +51,8 @@ CREATE TABLE projets (
   date_debut     TEXT CHECK (date_debut IS date(date_debut)),
   date_fin       TEXT CHECK (date_fin IS date(date_fin)),
   cree_le        TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CHECK (date_fin >= date_debut)
+  CHECK (date_fin >= date_debut),
+  UNIQUE (id, client_id) -- cible des clés étrangères de devis et factures
 ) STRICT;
 
 CREATE TABLE taches (
@@ -69,7 +71,7 @@ CREATE TABLE devis (
   id            INTEGER PRIMARY KEY,
   numero        TEXT UNIQUE,
   client_id     INTEGER NOT NULL REFERENCES clients (id) ON DELETE RESTRICT,
-  projet_id     INTEGER REFERENCES projets (id) ON DELETE RESTRICT,
+  projet_id     INTEGER,
   objet         TEXT,
   statut        TEXT NOT NULL DEFAULT 'brouillon' CHECK (statut IN ('brouillon', 'envoye', 'accepte', 'refuse', 'expire')),
   date_emission TEXT CHECK (date_emission IS date(date_emission)),
@@ -77,7 +79,10 @@ CREATE TABLE devis (
   notes         TEXT,
   cree_le       TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   -- Numéro et date deviennent obligatoires dès la sortie du brouillon.
-  CHECK (statut = 'brouillon' OR (numero IS NOT NULL AND date_emission IS NOT NULL))
+  CHECK (statut = 'brouillon' OR (numero IS NOT NULL AND date_emission IS NOT NULL)),
+  UNIQUE (id, client_id), -- cible de la clé étrangère de factures
+  -- Le projet doit appartenir au même client.
+  FOREIGN KEY (projet_id, client_id) REFERENCES projets (id, client_id) ON DELETE RESTRICT
 ) STRICT;
 
 CREATE TABLE lignes_devis (
@@ -85,7 +90,7 @@ CREATE TABLE lignes_devis (
   devis_id         INTEGER NOT NULL REFERENCES devis (id) ON DELETE CASCADE,
   position         INTEGER NOT NULL DEFAULT 1,
   designation      TEXT NOT NULL,
-  quantite         REAL NOT NULL DEFAULT 1 CHECK (quantite > 0),
+  quantite         INTEGER NOT NULL DEFAULT 100 CHECK (quantite > 0),
   prix_unitaire_ht INTEGER NOT NULL, -- négatif pour une remise
   taux_tva         INTEGER NOT NULL DEFAULT 2000 CHECK (taux_tva BETWEEN 0 AND 10000)
 ) STRICT;
@@ -94,8 +99,8 @@ CREATE TABLE factures (
   id            INTEGER PRIMARY KEY,
   numero        TEXT UNIQUE,
   client_id     INTEGER NOT NULL REFERENCES clients (id) ON DELETE RESTRICT,
-  projet_id     INTEGER REFERENCES projets (id) ON DELETE RESTRICT,
-  devis_id      INTEGER REFERENCES devis (id) ON DELETE RESTRICT,
+  projet_id     INTEGER,
+  devis_id      INTEGER,
   objet         TEXT,
   -- « Payée » et « en retard » se déduisent des paiements : voir vue_factures.
   statut        TEXT NOT NULL DEFAULT 'brouillon' CHECK (statut IN ('brouillon', 'emise', 'annulee')),
@@ -103,7 +108,10 @@ CREATE TABLE factures (
   date_echeance TEXT CHECK (date_echeance IS date(date_echeance)),
   notes         TEXT,
   cree_le       TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CHECK (statut = 'brouillon' OR (numero IS NOT NULL AND date_emission IS NOT NULL AND date_echeance IS NOT NULL))
+  CHECK (statut = 'brouillon' OR (numero IS NOT NULL AND date_emission IS NOT NULL AND date_echeance IS NOT NULL)),
+  -- Le projet et le devis doivent appartenir au même client.
+  FOREIGN KEY (projet_id, client_id) REFERENCES projets (id, client_id) ON DELETE RESTRICT,
+  FOREIGN KEY (devis_id, client_id) REFERENCES devis (id, client_id) ON DELETE RESTRICT
 ) STRICT;
 
 CREATE TABLE lignes_facture (
@@ -111,7 +119,7 @@ CREATE TABLE lignes_facture (
   facture_id       INTEGER NOT NULL REFERENCES factures (id) ON DELETE CASCADE,
   position         INTEGER NOT NULL DEFAULT 1,
   designation      TEXT NOT NULL,
-  quantite         REAL NOT NULL DEFAULT 1 CHECK (quantite > 0),
+  quantite         INTEGER NOT NULL DEFAULT 100 CHECK (quantite > 0),
   prix_unitaire_ht INTEGER NOT NULL, -- négatif pour une remise
   taux_tva         INTEGER NOT NULL DEFAULT 2000 CHECK (taux_tva BETWEEN 0 AND 10000)
 ) STRICT;
@@ -142,7 +150,7 @@ CREATE INDEX idx_paiements_facture ON paiements (facture_id);
 -- Totaux en centimes. La TVA est arrondie une fois par taux, pas par ligne.
 CREATE VIEW vue_devis AS
 WITH par_taux AS (
-  SELECT devis_id, taux_tva, SUM(CAST(ROUND(quantite * prix_unitaire_ht) AS INTEGER)) AS ht
+  SELECT devis_id, taux_tva, SUM(CAST(ROUND(quantite * prix_unitaire_ht / 100.0) AS INTEGER)) AS ht
   FROM lignes_devis GROUP BY devis_id, taux_tva
 ), totaux AS (
   SELECT devis_id, SUM(ht) AS ht, SUM(CAST(ROUND(ht * taux_tva / 10000.0) AS INTEGER)) AS tva
@@ -158,7 +166,7 @@ LEFT JOIN totaux t ON t.devis_id = d.id;
 
 CREATE VIEW vue_factures AS
 WITH par_taux AS (
-  SELECT facture_id, taux_tva, SUM(CAST(ROUND(quantite * prix_unitaire_ht) AS INTEGER)) AS ht
+  SELECT facture_id, taux_tva, SUM(CAST(ROUND(quantite * prix_unitaire_ht / 100.0) AS INTEGER)) AS ht
   FROM lignes_facture GROUP BY facture_id, taux_tva
 ), totaux AS (
   SELECT facture_id, SUM(ht) AS ht, SUM(CAST(ROUND(ht * taux_tva / 10000.0) AS INTEGER)) AS tva
